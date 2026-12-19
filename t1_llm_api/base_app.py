@@ -21,4 +21,14 @@ async def start(stream: bool, client: AIClient) -> None:
                       If False, use synchronous responses (complete response at once).
         client (AIClient): The AI client instance to use for generating responses.
     """
-    raise NotImplementedError
+    messages = []
+    while True:
+        user_input = input("> ")
+        if user_input == ':q': break
+        messages.append(Message(role=Role.USER, content=user_input))
+
+        if stream:
+            assistant_message = await client.stream_response(messages)
+        else:
+            assistant_message = client.response(messages)
+        messages.append(assistant_message)

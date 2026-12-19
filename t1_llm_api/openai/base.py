@@ -1,3 +1,4 @@
+import re
 from abc import ABC
 
 from t1_llm_api.base_client import AIClient
@@ -27,8 +28,9 @@ class BaseOpenAIClient(AIClient, ABC):
         Raises:
             ValueError: If api_key is None, empty, or contains only whitespace.
         """
-        #TODO:
-        # Make validation for `api_key` (the same as in parent class)
-        # Call to __init__ of super class
-        # The `api_key` should be formatted according to Open AI specification
-        raise NotImplementedError
+        pattern = r'\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}\b'
+        if not re.match(pattern, api_key):
+            raise ValueError("API key is not an OpenAI API key") 
+
+        super().__init__(endpoint=endpoint, model_name=model_name, api_key=api_key, system_prompt=system_prompt)
+

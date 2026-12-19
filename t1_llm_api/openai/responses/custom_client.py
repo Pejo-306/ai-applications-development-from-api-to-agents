@@ -35,15 +35,44 @@ class CustomOpenAIResponsesClient(BaseOpenAIClient):
             Uses the Responses API format with 'instructions' and 'input' parameters.
             The response is printed to stdout before being returned.
         """
-        #TODO:
-        # https://developers.openai.com/api/docs/guides/text?lang=curl
-        # - Prepare headers with authorization and content type
-        # - Prepare input messages
-        # - Execute post request to AI API (use `requests`)
-        # - Parse response
-        # - Print response to console
-        # - Return ASSISTANT message
-        raise NotImplementedError
+        if not messages:
+            raise ValueError("Please provide a user message")
+
+        headers = {
+            'Authorization': f'Bearer {self._api_key}',
+            'Content-Type': 'application/json',
+        }
+
+        payload = {
+            'model': self._model_name,
+            'instructions': self._system_prompt,
+            'input': [message.to_dict() for message in messages],
+        }
+        response = requests.post(
+            self._endpoint,
+            headers=headers,
+            json=payload,
+            timeout=30
+        )
+        if not response.ok:
+            print(response.text)
+            response.raise_for_status()
+        data = response.json()
+
+        output_text = ''.join(
+            part['text']
+            for item in data.get('output', [])
+            if item.get('type') == 'message'
+            for part in item.get('content', [])
+            if part.get('type') == 'output_text'
+        )
+        if not output_text:
+            raise ValueError("API response contains no output text")
+        print(output_text)
+        return Message(
+            role=Role.ASSISTANT,
+            content=output_text
+        )
 
     async def stream_response(self, messages: list[Message], **kwargs) -> Message:
         """
@@ -64,6 +93,59 @@ class CustomOpenAIResponsesClient(BaseOpenAIClient):
             Listens for 'response.output_text.delta' events to build the response.
             Each line with "event: " specifies the event type, followed by "data: " with the payload.
         """
+        if not messages:
+            raise ValueError("Please provide a user message")
+
+        headers = {
+            'Authorization': f'Bearer {self._api_key}',
+            'Content-Type': 'application/json',
+        }
+
+        payload = {
+            'model': self._model_name,
+            'instructions': self._system_prompt,
+            'input': [message.to_dict() for message in messages],
+            'stream': True,
+        }
+
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                self._endpoint,
+                headers=headers,
+                json=payload,
+                timeout=30
+            ) as response:
+                if not response.ok:
+                    print(response.text)
+                    response.raise_for_status()
+
+                response_text = ''
+                read_event_data = False
+                async for chunk in response.content:
+                    line = chunk.decode().strip()
+
+                    if line.startswith('event: '):
+                        event_type = line[len('event: '):]
+                        if event_type == 'response.output_text.delta':
+                            read_event_data = True
+                        continue
+
+                    if read_event_data and line.startswith('data: '):
+                        data = line[len('data: '):]
+                        decoded = json.loads(data)
+                        delta = decoded['delta']
+                        print(delta, end='', flush=True)
+                        response_text += delta
+                        read_event_data = False
+
+                print()
+                return Message(
+                    role=Role.ASSISTANT,
+                    content=response_text
+                )
+
+
+
         #TODO:
         # https://developers.openai.com/api/docs/guides/text?lang=curl
         # - Prepare headers with authorization and content type

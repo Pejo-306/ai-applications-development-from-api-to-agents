@@ -35,15 +35,38 @@ class CustomOpenAIClient(BaseOpenAIClient):
             The system prompt is automatically prepended to the messages.
             The response is printed to stdout before being returned.
         """
-        #TODO:
-        # https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create
-        # - Prepare headers with authorization and content type
-        # - Prepare message history with System prompt
-        # - Execute post request to AI API (use `requests`)
-        # - Parse response
-        # - Print response to console
-        # - Return ASSISTANT message
-        raise NotImplementedError
+        if not messages:
+            raise ValueError("Please provide a user message")
+        if messages[0].role != Role.SYSTEM:
+            system_message = Message(
+                role=Role.SYSTEM,
+                content=self._system_prompt
+            )
+            messages = [system_message] + messages
+
+        headers = {
+            'Authorization': f'Bearer {self._api_key}',
+            'Content-Type': 'application/json'
+        }
+
+        payload = {
+            'model': self._model_name,
+            'messages': [message.to_dict() for message in messages],
+        }
+        response = requests.post(
+            self._endpoint,
+            headers=headers,
+            json=payload,
+            timeout=30
+        )
+        if not response.ok:
+            print(response.text)
+            response.raise_for_status()
+        data = response.json()
+
+        output_text = data['choices'][0]['message']['content']
+        print(output_text)
+        return Message(role=Role.ASSISTANT, content=output_text)
 
     async def stream_response(self, messages: list[Message], **kwargs) -> Message:
         """
@@ -64,13 +87,56 @@ class CustomOpenAIClient(BaseOpenAIClient):
             Each token is printed to stdout as it arrives.
             Uses Server-Sent Events (SSE) format where each line starts with "data: ".
         """
-        #TODO:
-        # https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create (Streaming tab)
-        # - Prepare headers with authorization and content type
-        # - Prepare message history with System prompt
-        # - Execute post request to AI API (use `aihttp`)
-        # - Handle stream with chunks
-        # - Parse response
-        # - Print chunks to console
-        # - Return ASSISTANT message
-        raise NotImplementedError
+        if not messages:
+            raise ValueError("Please provide a user message")
+        if messages[0].role != Role.SYSTEM:
+            system_message = Message(
+                role=Role.SYSTEM,
+                content=self._system_prompt
+            )
+            messages = [system_message] + messages
+
+        headers = {
+            'Authorization': f'Bearer {self._api_key}',
+            'Content-Type': 'application/json'
+        }
+
+        payload = {
+            'model': self._model_name,
+            'messages': [message.to_dict() for message in messages],
+            'stream': True,
+        }
+
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                self._endpoint,
+                headers=headers,
+                json=payload,
+                timeout=30
+            ) as response:
+                if not response.ok:
+                    print(response.text)
+                    response.raise_for_status()
+                
+                response_text = ''
+                async for chunk in response.content:
+                    line = chunk.decode().strip()
+                    if not line.startswith('data: '):
+                        continue
+
+                    data = line[len('data: '):]
+                    if data == '[DONE]':
+                        break
+
+                    decoded = json.loads(data)
+                    if decoded['choices']:
+                        delta = decoded['choices'][0]['delta'].get('content')
+                        if delta:
+                            print(delta, end='', flush=True)
+                            response_text += delta
+                print()
+                return Message(
+                    role=Role.ASSISTANT,
+                    content=response_text
+                )
+
